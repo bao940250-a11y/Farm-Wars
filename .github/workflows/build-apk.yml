@@ -1,0 +1,58 @@
+name: Build APK
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      V: 4.8-stable
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/debug.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Giai nen du an
+        run: |
+          unzip -q farm-wars.zip -d src
+          F=$(find src -name project.godot | head -1)
+          echo "P=$PWD/$(dirname "$F")" >> $GITHUB_ENV
+      - name: Cai Godot
+        run: |
+          U=https://github.com/godotengine/godot-builds/releases/download/$V
+          wget -q $U/Godot_v${V}_linux.x86_64.zip $U/Godot_v${V}_export_templates.tpz
+          unzip -q Godot_v${V}_linux.x86_64.zip
+          sudo mv Godot_v${V}_linux.x86_64 /usr/local/bin/godot
+          T=$HOME/.local/share/godot/export_templates/4.8.stable
+          mkdir -p $T
+          unzip -q -j Godot_v${V}_export_templates.tpz -d $T
+      - name: Khoa ky va Android SDK
+        run: |
+          # Tao khoa mot lan roi luu lai, de APK sau cai de duoc len APK truoc
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -validity 9999 -dname "CN=Android Debug,O=Android,C=US"
+            git config user.name build-bot
+            git config user.email build-bot@users.noreply.github.com
+            git add debug.keystore
+            git commit -m "Them khoa debug"
+            git push
+          fi
+          cp debug.keystore $HOME/debug.keystore
+          mkdir -p $HOME/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > $HOME/.config/godot/editor_settings-4.8.tres
+      - name: Xuat APK
+        run: |
+          cd "$P"
+          rm -rf android .godot
+          sed -i 's|^gradle_build/use_gradle_build=.*|gradle_build/use_gradle_build=true|' export_presets.cfg
+          godot --headless --import || true
+          godot --headless --install-android-build-template --export-debug Android "$GITHUB_WORKSPACE/FarmWars.apk"
+          test -f "$GITHUB_WORKSPACE/FarmWars.apk"
+      - name: Dang APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create apk-${{ github.run_number }} FarmWars.apk --title "Farm Wars ${{ github.run_number }}"
