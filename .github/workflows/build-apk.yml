@@ -47,7 +47,7 @@ jobs:
       - name: Xuat APK
         run: |
           cd "$P"
-          rm -rf android .godot
+          rm -rf android .godot && sed -i '/import_etc2_astc/d; /^\[rendering\]/a textures/vram_compression/import_etc2_astc=true' project.godot
           sed -i 's|^gradle_build/use_gradle_build=.*|gradle_build/use_gradle_build=true|' export_presets.cfg
           godot --headless --import || true
           godot --headless --install-android-build-template --export-debug Android "$GITHUB_WORKSPACE/FarmWars.apk"
